@@ -59,6 +59,8 @@ export function status() {
     authMode: g.authMode || null,
     needsConnect,
     canConnect,
+    // A token from GOOGLE_OAUTH_REFRESH_TOKEN (e.g. on Vercel) cannot be disconnected from the UI.
+    canDisconnect: g.authMode === 'oauth' && !g.oauthRefreshToken && connected,
     problems,
     sharing: describeSharing(),
   };
@@ -136,6 +138,8 @@ export async function handleConnectCallback(session, query) {
   if (!expected || query.state !== expected) throw badRequest('Google sign-in state did not match. Start again.');
   const { tokens } = await oauthClient().getToken(String(query.code || ''));
   if (!tokens.refresh_token) throw badRequest('Google did not return a refresh token. Remove "PreListo File Tools" from your Google Account → Security → Third-party access, then connect again.');
+  // Hosted instances have no persistent disk: the token only survives via the env variable.
+  if (config.isHosted) console.warn('[gdrive] Connected on a hosted instance; set GOOGLE_OAUTH_REFRESH_TOKEN in the project settings so the connection persists.');
   await fsp.mkdir(config.dataDir, { recursive: true });
   await fsp.writeFile(tokenFile(), JSON.stringify({ refresh_token: tokens.refresh_token }), { mode: 0o600 });
   cachedDrive = null;
@@ -143,6 +147,7 @@ export async function handleConnectCallback(session, query) {
 }
 
 export async function disconnect() {
+  if (g.oauthRefreshToken) throw badRequest('This Google connection comes from GOOGLE_OAUTH_REFRESH_TOKEN. Remove it from the environment settings instead.');
   await fsp.rm(tokenFile(), { force: true });
   cachedDrive = null;
   folderParents.clear();

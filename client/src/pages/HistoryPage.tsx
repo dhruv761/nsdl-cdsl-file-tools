@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, fmtDate, type HistoryItem } from '../lib/api';
 import { Banner, Notice, Section, Spinner, StatusBadge } from '../components/ui';
+import { useAppState } from '../lib/appState';
 
 export function HistoryList({ limit = 50, compact = false }: { limit?: number; compact?: boolean }) {
   const [items, setItems] = useState<HistoryItem[] | null>(null);
@@ -37,10 +38,12 @@ export function HistoryList({ limit = 50, compact = false }: { limit?: number; c
 }
 
 export function HistoryPage() {
+  const { data } = useAppState();
   return (
     <>
       <Banner crumb="Activity" title="Recent activity" aside="Stored locally on this computer" />
       <main className="page">
+        {data?.hosted && <div style={{ marginBottom: 16 }}><Notice tone="info" title="History is temporary on the hosted version">Each server instance keeps its own short-lived history, so entries and re-downloads can disappear. Download files (or send them to Drive) right after generating.</Notice></div>}
         <Section title="Generation, comparison and upload history"><HistoryList limit={100} /></Section>
       </main>
     </>

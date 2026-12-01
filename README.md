@@ -170,21 +170,54 @@ Use `GOOGLE_AUTH_MODE=service_account` with a JSON key in `GOOGLE_SERVICE_ACCOUN
 - **Port 4000 is busy**: set `API_PORT` in `server/.env`. The Vite proxy reads the same variable.
 - `xlsx@0.18.5` is pinned to match the generators. It has known npm advisories (see findings).
 
-## 8. Future Vercel deployment: what has to change first
+## 8. Deploying to Vercel (auto-deploy from GitHub)
 
-Do **not** deploy yet. The current design assumes a long-running local Node server:
+The repository is Vercel-ready:
 
-- **Child processes and a writable disk.** Batch generators and comparators run as child processes and write to temp folders. Vercel Functions can spawn Node with only `/tmp` writable, but cold starts, the 4.5 MB request-body limit and execution limits apply. Workbooks over ~4 MB would need direct-to-storage uploads.
-- **History and generated files** live in `server/.data/`. On Vercel they need object storage (e.g. Vercel Blob or S3) and a small database or KV store.
-- **Sessions and tokens** are in memory. Serverless needs a shared session store (e.g. Redis/KV) and an encrypted MSAL token cache.
-- **Google OAuth refresh token** is stored in a file. Use a secret store or env var. A service account avoids per-user tokens.
-- **Authentication of app users.** Locally, loopback binding is the access control. A hosted deployment needs real sign-in, e.g. Microsoft Entra ID for PreListo staff, plus authorisation for who can upload to Drive.
-- **Redirect URIs** for Microsoft and Google must be registered for the deployed domain.
-- A simpler hosted option is a single container (Azure App Service, Render, Fly.io, Cloud Run). It runs the current Express server unchanged, with a persistent volume or blob storage.
+- `vercel.json` builds the React app to `client/dist`.
+- `api/index.js` serves the Express API as one Vercel Function; the vendored generators, templates and the preload hook are bundled through `includeFiles`.
+- Every push to `main` deploys production. Other branches get preview deployments.
+
+### What changes when hosted
+
+- **Login required.** The app refuses to work until `APP_PASSWORD` and `SESSION_SECRET` are set. Everyone signs in with that team password, and sign-ins last 12 hours.
+- **4 MB upload limit**, because Vercel caps request bodies at 4.5 MB. Google Sheets input has no such limit, since the server fetches the sheet itself.
+- **History is temporary.** Each instance keeps its own `/tmp` history. Downloads and "Send to Drive" use the file bytes returned with each generation, so they don't depend on it.
+- **Google connection comes from `GOOGLE_OAUTH_REFRESH_TOKEN`.** There is no disk to store it on.
+- **OneDrive sign-in is local-only** (it needs a server-side session store).
+
+### One-time setup
+
+1. **Make the GitHub repository private** (Settings → General → Change visibility).
+2. **Get the Google refresh token from your local install.** Connect Google locally once, then open `server/.data/google-token.json` and copy the `refresh_token` value. Keep it secret: never commit it or paste it into chats.
+3. **Import the repo into Vercel:**
+   - vercel.com → **Add New… → Project → Import Git Repository**. Install or authorise the Vercel GitHub app for `nsdl-cdsl-file-tools`.
+   - Framework Preset: **Other**. Root Directory: `./`.
+   - Leave Build / Output / Install unchanged; `vercel.json` sets them.
+4. **Environment Variables** (Production):
+
+   | Name | Value |
+   |---|---|
+   | `APP_PASSWORD` | the team password |
+   | `SESSION_SECRET` | a long random string (`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`) |
+   | `GOOGLE_AUTH_MODE` | `oauth` |
+   | `GOOGLE_OAUTH_CLIENT_ID` | from Google Cloud |
+   | `GOOGLE_OAUTH_CLIENT_SECRET` | from Google Cloud |
+   | `GOOGLE_OAUTH_REFRESH_TOKEN` | from step 2 |
+   | `GOOGLE_DRIVE_ROOT_FOLDER_ID` | your upload root folder ID |
+   | `GOOGLE_DRIVE_SHARE_MODE` / `GOOGLE_DRIVE_SHARE_ROLE` | e.g. `anyone` / `reader` |
+
+   `APP_BASE_URL` is optional: it defaults to the production `*.vercel.app` URL, or set your custom domain.
+5. **Deploy.** Then open the URL, check that `/api/health` returns `{"ok":true}`, and sign in.
+6. **Optional:** to use **Connect Google** on the hosted app, add `https://<your-domain>/api/gdrive/oauth/callback` to the Google OAuth client's redirect URIs. Not needed when the refresh token is set.
+
+**Changing settings later:** after changing environment variables, redeploy (Deployments → ⋯ → Redeploy) for them to take effect.
 
 ## Project layout
 
 ```
+api/index.js            Vercel Function entry (wraps the Express app)
+vercel.json             Vercel build, function and rewrite settings
 client/                 React app (Vite, TypeScript)
 server/
   src/                  Express API, adapters, integrations

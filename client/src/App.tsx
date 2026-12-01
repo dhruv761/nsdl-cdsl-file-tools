@@ -1,10 +1,12 @@
 import { NavLink, Route, Routes, Link } from 'react-router-dom';
+import { api } from './lib/api';
 import { useAppState } from './lib/appState';
 import { HomePage } from './pages/HomePage';
 import { GeneratorPage } from './pages/GeneratorPage';
 import { ComparePage } from './pages/ComparePage';
 import { DrivePage } from './pages/DrivePage';
 import { HistoryPage } from './pages/HistoryPage';
+import { LoginPage } from './pages/LoginPage';
 
 function initials(name?: string) {
   if (!name) return 'PL';
@@ -12,8 +14,12 @@ function initials(name?: string) {
 }
 
 export default function App() {
-  const { data } = useAppState();
+  const { data, auth, refresh } = useAppState();
   const account = data?.onedrive.account;
+
+  if (auth?.required && !auth.authenticated) return <LoginPage />;
+
+  const signOut = async () => { await api.postJson('/api/auth/logout', {}); await refresh(); };
   return (
     <>
       <header className="topbar">
@@ -26,7 +32,8 @@ export default function App() {
           <NavLink to="/drive">Drive uploads</NavLink>
           <NavLink to="/history">History</NavLink>
         </nav>
-        <div className="avatar" title={account ? `OneDrive: ${account.username}` : 'Not signed in to OneDrive'}>{initials(account?.name)}</div>
+        {auth?.required && <button type="button" className="link-action" onClick={signOut}>Sign out</button>}
+        <div className="avatar" title={account ? `OneDrive: ${account.username}` : 'PreListo'}>{initials(account?.name)}</div>
       </header>
       <Routes>
         <Route path="/" element={<HomePage />} />

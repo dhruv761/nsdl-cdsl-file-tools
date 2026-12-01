@@ -8,13 +8,14 @@ export interface Category { id: string; label: string; code: string; sheet: stri
 export interface Operation { label: string; description: string; template: string; supportsTestRejection: boolean; allowAll: boolean; categories: Category[] }
 export interface CatalogResponse {
   catalog: Record<Depository, { label: string; operations: Record<OperationId, Operation> }>;
+  hosted: boolean;
   limits: { workbookMb: number; textFileMb: number };
   onedrive: OneDriveStatus;
   gdrive: GDriveStatus;
   driveDateFormat: string;
 }
 export interface OneDriveStatus { configured: boolean; signedIn: boolean; account: { name: string; username: string } | null }
-export interface GDriveStatus { connected: boolean; configured: boolean; authMode: string | null; needsConnect: boolean; canConnect: boolean; problems: string[]; sharing: string }
+export interface GDriveStatus { connected: boolean; configured: boolean; canDisconnect: boolean; authMode: string | null; needsConnect: boolean; canConnect: boolean; problems: string[]; sharing: string }
 export interface SheetItem { id: string; name: string; kind: 'google-sheet' | 'xlsx'; lastModified: string | null; size: number | null }
 export interface FolderList { parentId: string; isRoot: boolean; folders: { id: string; name: string }[] }
 export interface DriveItem { id: string; driveId: string; name: string; isFolder: boolean; isWorkbook: boolean; size: number | null; lastModified: string | null }
@@ -22,7 +23,7 @@ export interface DriveItem { id: string; driveId: string; name: string; isFolder
 export interface LogLine { level: 'info' | 'success' | 'skip' | 'warning' | 'error'; stream: string; text: string }
 export interface ErrorLocation { sheet: string; field: string | null; row: number | null; column: string | null; cell: string | null; columnCertain: boolean }
 export interface GenError { message: string; sheet?: string; location: ErrorLocation | null }
-export interface GeneratedFile { name: string; originalName: string; folder: string; size: number; url: string; preview: string }
+export interface GeneratedFile { name: string; originalName: string; folder: string; size: number; url: string; preview: string; contentBase64: string }
 export interface SourceInfo { kind: 'upload' | 'onedrive' | 'gsheets'; name: string; size?: number; lastModified?: string | null }
 export interface GenerateResponse { id: string; status: 'success' | 'partial' | 'failed'; source: SourceInfo; files: GeneratedFile[]; logs: LogLine[]; errors: GenError[]; warnings: { message: string; location: ErrorLocation | null }[] }
 export interface InspectResponse { source: SourceInfo; sheetNames: string[]; sheets: { name: string; present: boolean; populatedColumns: string[] }[]; response: { transactions?: number; error?: string } | null }
@@ -54,6 +55,7 @@ export class ApiError extends Error {
 async function handle<T>(res: Response): Promise<T> {
   let body: any = null;
   try { body = await res.json(); } catch { /* non-JSON */ }
+  if (res.status === 401 && body?.code === 'LOGIN_REQUIRED') window.dispatchEvent(new Event('auth-required'));
   if (!res.ok) throw new ApiError(body?.error || `Request failed (HTTP ${res.status}).`, res.status, body?.code);
   return body as T;
 }
@@ -79,4 +81,21 @@ export function download(url: string, name: string) {
   document.body.appendChild(a);
   a.click();
   a.remove();
+}
+
+/** Download exact bytes (base64) under the given name, without asking the server again. */
+export function downloadBytes(base64: string, name: string) {
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'text/plain' }));
+  download(url, name);
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+export function bytesToFile(base64: string, name: string) {
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new File([bytes], name, { type: 'text/plain' });
 }

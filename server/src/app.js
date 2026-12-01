@@ -13,6 +13,7 @@ import { generate, previewResponse } from './generators/index.js';
 import { compareFiles, validateTextFile } from './compare/index.js';
 import * as onedrive from './integrations/onedrive.js';
 import * as gdrive from './integrations/gdrive.js';
+import { authStatusProblem, isAuthenticated, login, loginRequired, logout, requireAuth } from './lib/auth.js';
 
 const workbookUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: config.maxWorkbookBytes, files: 1, fields: 20 } });
 const textUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: config.maxTextFileBytes, files: 10, fields: 20 } });
@@ -23,7 +24,8 @@ const xlsxName = (name) => (/\.xlsx$/i.test(name) ? name : `${name}.xlsx`);
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', 'loopback');
+  // Hosted behind Vercel's proxy: trust its X-Forwarded-* so req.secure / req.ip are right.
+  app.set('trust proxy', config.isHosted ? 1 : 'loopback');
   app.use(express.json({ limit: '100kb' }));
   app.use(session({
     name: 'filetools.sid',
@@ -51,9 +53,18 @@ export function createApp() {
 
   api.get('/health', (req, res) => res.json({ ok: true }));
 
+  // ---- Login (required when APP_PASSWORD is set, and always when hosted) -------------
+  api.get('/auth/status', (req, res) => res.json({
+    required: loginRequired(), authenticated: isAuthenticated(req), problem: authStatusProblem(),
+  }));
+  api.post('/auth/login', login);
+  api.post('/auth/logout', logout);
+  api.use(requireAuth);
+
   api.get('/catalog', (req, res) => {
     res.json({
       catalog: publicCatalog(),
+      hosted: config.isHosted,
       limits: { workbookMb: config.maxWorkbookBytes / 1048576, textFileMb: config.maxTextFileBytes / 1048576 },
       onedrive: onedrive.status(req.session),
       gdrive: gdrive.status(),
@@ -165,6 +176,9 @@ export function createApp() {
         ...f,
         url: `/api/runs/${id}/files/${encodeURIComponent(f.name)}`,
         preview: result.files[i].content.toString('utf8').slice(0, 200000),
+        // Exact bytes, so the browser can download / send to Drive without the server's
+        // history (which is per-instance and temporary on Vercel).
+        contentBase64: result.files[i].content.toString('base64'),
       })),
       logs: result.logs, errors, warnings,
     });

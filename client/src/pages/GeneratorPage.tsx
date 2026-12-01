@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { api, download, fmtBytes, fmtDate, ApiError, type Depository, type GenerateResponse, type InspectResponse, type OperationId } from '../lib/api';
+import { api, downloadBytes, fmtBytes, fmtDate, ApiError, type Depository, type GenerateResponse, type InspectResponse, type OperationId } from '../lib/api';
 import { useAppState } from '../lib/appState';
 import { Banner, LocationText, LogView, Notice, Section, Spinner, StatusBadge, TextPreview } from '../components/ui';
 import { WorkbookSource, type WorkbookSelection } from '../components/WorkbookSource';
@@ -90,7 +90,7 @@ export function GeneratorPage({ depository }: { depository: Depository }) {
       const r = await api.postForm<GenerateResponse>('/api/generate', fd);
       setResult(r);
       if (r.files.length) setPreviewFile(r.files[0].name);
-      if (autoDownload && r.status === 'success') r.files.forEach((f, i) => setTimeout(() => download(f.url, f.originalName), i * 400));
+      if (autoDownload && r.status === 'success') r.files.forEach((f, i) => setTimeout(() => downloadBytes(f.contentBase64, f.originalName), i * 400));
     } catch (e) {
       setRunErr(e instanceof Error ? e.message : 'Generation failed.');
       if (e instanceof ApiError && (e.code === 'ONEDRIVE_SIGNIN' || e.code === 'GOOGLE_RECONNECT')) void refresh();
@@ -254,8 +254,8 @@ export function GeneratorPage({ depository }: { depository: Depository }) {
                             <td style={{ textAlign: 'right' }}>
                               <div className="row" style={{ justifyContent: 'flex-end' }}>
                                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPreviewFile(f.name)}>Preview</button>
-                                <a className="btn btn-outline btn-sm" href={f.url} download={f.originalName}>Download</a>
-                                <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate('/drive', { state: { runId: result.id, fileName: f.name, depository, category: categoryId === 'all' ? '' : categoryId, group: operation === 'response' ? 'manual-response' : 'manual-generated' } })}>Send to Drive</button>
+                                <button type="button" className="btn btn-outline btn-sm" onClick={() => downloadBytes(f.contentBase64, f.originalName)}>Download</button>
+                                <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate('/drive', { state: { files: [{ name: f.originalName, contentBase64: f.contentBase64 }], depository, category: categoryId === 'all' ? '' : categoryId, group: operation === 'response' ? 'manual-response' : 'manual-generated' } })}>Send to Drive</button>
                               </div>
                             </td>
                           </tr>

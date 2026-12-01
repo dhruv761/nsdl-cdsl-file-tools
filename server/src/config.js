@@ -1,4 +1,5 @@
 import path from 'node:path';
+import os from 'node:os';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
@@ -11,17 +12,25 @@ const env = process.env;
 const int = (v, d) => (Number.isFinite(Number(v)) && v !== '' && v != null ? Number(v) : d);
 const list = (v) => String(v ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 
+// Running as a Vercel function (or another host): no persistent disk, a 4.5 MB request
+// body limit, many instances, and the app is reachable from the internet.
+const isHosted = Boolean(env.VERCEL || env.HOSTED === 'true');
+const vercelUrl = env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${env.VERCEL_PROJECT_PRODUCTION_URL}` : '';
+
 export const config = {
+  isHosted,
   // API_PORT (not PORT) so dev tooling that sets PORT for the web client cannot collide.
   port: int(env.API_PORT, 4000),
   // Bind to loopback by default: this is a local tool and must not be reachable from the LAN.
   host: env.HOST || '127.0.0.1',
-  appBaseUrl: (env.APP_BASE_URL || 'http://localhost:5173').replace(/\/$/, ''),
-  dataDir: path.resolve(SERVER_ROOT, env.DATA_DIR || '.data'),
+  appBaseUrl: (env.APP_BASE_URL || vercelUrl || 'http://localhost:5173').replace(/\/$/, ''),
+  // Hosted: only /tmp is writable and it is per-instance, so history is best-effort there.
+  dataDir: isHosted ? path.join(os.tmpdir(), 'file-tools-data') : path.resolve(SERVER_ROOT, env.DATA_DIR || '.data'),
+  appPassword: env.APP_PASSWORD || '',
   sessionSecret: env.SESSION_SECRET || crypto.randomBytes(32).toString('hex'),
   sessionSecretIsEphemeral: !env.SESSION_SECRET,
-  maxWorkbookBytes: int(env.MAX_WORKBOOK_MB, 10) * 1024 * 1024,
-  maxTextFileBytes: int(env.MAX_TEXT_FILE_MB, 5) * 1024 * 1024,
+  maxWorkbookBytes: int(env.MAX_WORKBOOK_MB, isHosted ? 4 : 10) * 1024 * 1024,
+  maxTextFileBytes: int(env.MAX_TEXT_FILE_MB, isHosted ? 4 : 5) * 1024 * 1024,
   generatorTimeoutMs: int(env.GENERATOR_TIMEOUT_MS, 30000),
   historyLimit: int(env.HISTORY_LIMIT, 100),
 
