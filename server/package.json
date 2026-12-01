@@ -1,0 +1,24 @@
+{
+  "name": "@nsdl-cdsl-file-tools/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "dev": "node --watch-path=src --env-file-if-exists=.env src/index.js",
+    "start": "node --env-file-if-exists=.env src/index.js",
+    "test": "node --test \"test/*.test.js\"",
+    "sync:generators": "node scripts/sync-generators.js",
+    "templates": "node scripts/make-blank-templates.js"
+  },
+  "dependencies": {
+    "@azure/msal-node": "^2.16.2",
+    "@googleapis/drive": "^8.14.0",
+    "express": "^4.21.2",
+    "express-session": "^1.18.1",
+    "google-auth-library": "^9.15.1",
+    "multer": "^2.0.2",
+    "xlsx": "0.18.5"
+  },
+  "engines": { "node": ">=20.6" }
+}

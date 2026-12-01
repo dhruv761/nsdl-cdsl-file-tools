@@ -1,0 +1,82 @@
+// Thin client for the local backend. Every mutating call carries the custom header the
+// server requires (CSRF guard). No credentials or tokens are ever handled here.
+
+export type Depository = 'NSDL' | 'CDSL';
+export type OperationId = 'batch' | 'response';
+
+export interface Category { id: string; label: string; code: string; sheet: string | null; unavailable: string | null }
+export interface Operation { label: string; description: string; template: string; supportsTestRejection: boolean; allowAll: boolean; categories: Category[] }
+export interface CatalogResponse {
+  catalog: Record<Depository, { label: string; operations: Record<OperationId, Operation> }>;
+  limits: { workbookMb: number; textFileMb: number };
+  onedrive: OneDriveStatus;
+  gdrive: GDriveStatus;
+  driveDateFormat: string;
+}
+export interface OneDriveStatus { configured: boolean; signedIn: boolean; account: { name: string; username: string } | null }
+export interface GDriveStatus { connected: boolean; configured: boolean; authMode: string | null; needsConnect: boolean; canConnect: boolean; problems: string[]; sharing: string }
+export interface SheetItem { id: string; name: string; kind: 'google-sheet' | 'xlsx'; lastModified: string | null; size: number | null }
+export interface FolderList { parentId: string; isRoot: boolean; folders: { id: string; name: string }[] }
+export interface DriveItem { id: string; driveId: string; name: string; isFolder: boolean; isWorkbook: boolean; size: number | null; lastModified: string | null }
+
+export interface LogLine { level: 'info' | 'success' | 'skip' | 'warning' | 'error'; stream: string; text: string }
+export interface ErrorLocation { sheet: string; field: string | null; row: number | null; column: string | null; cell: string | null; columnCertain: boolean }
+export interface GenError { message: string; sheet?: string; location: ErrorLocation | null }
+export interface GeneratedFile { name: string; originalName: string; folder: string; size: number; url: string; preview: string }
+export interface SourceInfo { kind: 'upload' | 'onedrive' | 'gsheets'; name: string; size?: number; lastModified?: string | null }
+export interface GenerateResponse { id: string; status: 'success' | 'partial' | 'failed'; source: SourceInfo; files: GeneratedFile[]; logs: LogLine[]; errors: GenError[]; warnings: { message: string; location: ErrorLocation | null }[] }
+export interface InspectResponse { source: SourceInfo; sheetNames: string[]; sheets: { name: string; present: boolean; populatedColumns: string[] }[]; response: { transactions?: number; error?: string } | null }
+
+export interface CompareRow { record: number | null; field: string; position: number | null; expected: string; actual: string; expectedLength: string | null; actualLength: string | null; issue: string }
+export interface ByteFacts { bytes: number; bom: boolean; lineEndings: string; finalNewline: boolean; nonAscii: boolean }
+export interface CompareResponse {
+  comparator: { id: string; label: string; note: string };
+  status: 'pass' | 'fail' | 'error';
+  error: string | null;
+  counts: { expectedRecords: number; actualRecords: number; recordsWithDifferences: number; lengthMismatches: number; characterMismatches: number };
+  rows: CompareRow[];
+  reportText: string;
+  exact: { identical: boolean; system: ByteFacts; manual: ByteFacts };
+  files: { system: { name: string; text: string }; manual: { name: string; text: string } };
+}
+export interface HistoryItem {
+  id: string; at: string; type: 'generate' | 'compare' | 'drive-upload'; status: string; title: string;
+  depository?: Depository; operation?: string; category?: string; source?: SourceInfo;
+  files?: { name: string; originalName?: string; folder?: string; size: number }[]; links?: { name: string; link: string }[]; errorCount?: number;
+}
+export interface UploadResult { folderPath: string; folderLink: string | null; createdFolder: boolean; files: { name: string; id: string; link: string; replaced: boolean; sharedWith: number }[]; sharing: string }
+export interface WorkbookHelp { [key: string]: { template: string; sheets: { category: string; sheet: string; fields: { label: string; row: number; help: string; requirement: string }[] }[] } }
+
+export class ApiError extends Error {
+  constructor(message: string, public status: number, public code?: string) { super(message); }
+}
+
+async function handle<T>(res: Response): Promise<T> {
+  let body: any = null;
+  try { body = await res.json(); } catch { /* non-JSON */ }
+  if (!res.ok) throw new ApiError(body?.error || `Request failed (HTTP ${res.status}).`, res.status, body?.code);
+  return body as T;
+}
+
+const HEADERS = { 'X-Requested-With': 'file-tools' };
+
+export const api = {
+  get: <T>(url: string) => fetch(url, { credentials: 'same-origin' }).then((r) => handle<T>(r)),
+  postJson: <T>(url: string, body: unknown) => fetch(url, {
+    method: 'POST', credentials: 'same-origin', headers: { ...HEADERS, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  }).then((r) => handle<T>(r)),
+  postForm: <T>(url: string, form: FormData) => fetch(url, { method: 'POST', credentials: 'same-origin', headers: HEADERS, body: form }).then((r) => handle<T>(r)),
+};
+
+export const fmtBytes = (n?: number | null) => (n == null ? '' : n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+export const fmtDate = (iso?: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
+
+/** Trigger a browser download for a same-origin URL. */
+export function download(url: string, name: string) {
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}

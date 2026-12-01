@@ -1,0 +1,10 @@
+{
+  "name": "cdsl-response-file-generator",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Generate CDSL DPM6 success/failure response reports from an Excel workbook.",
+  "type": "module",
+  "scripts": { "start": "node src/cli.js", "template": "node src/create-template.js" },
+  "dependencies": { "xlsx": "^0.18.5" },
+  "engines": { "node": ">=20" }
+}

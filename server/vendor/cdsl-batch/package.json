@@ -1,0 +1,14 @@
+{
+  "name": "cdsl-common-upload-tool",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Generate and compare CDSL Common Upload test files from an Excel workbook.",
+  "main": "generate.js",
+  "scripts": {
+    "generate": "node generate.js",
+    "compare": "node compare.js"
+  },
+  "dependencies": {
+    "xlsx": "^0.18.5"
+  }
+}

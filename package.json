@@ -1,0 +1,19 @@
+{
+  "name": "nsdl-cdsl-file-tools",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local-first tool to generate, validate, compare and share NSDL and CDSL batch and response files.",
+  "workspaces": ["server", "client"],
+  "scripts": {
+    "dev": "concurrently -n server,client -c blue,green \"npm:dev -w server\" \"npm:dev -w client\"",
+    "build": "npm run build -w client",
+    "start": "npm run start -w server",
+    "test": "npm test -w server && npm run typecheck -w client",
+    "sync:generators": "npm run sync:generators -w server",
+    "templates": "npm run templates -w server"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  },
+  "engines": { "node": ">=20" }
+}
