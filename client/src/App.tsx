@@ -7,6 +7,7 @@ import { ComparePage } from './pages/ComparePage';
 import { DrivePage } from './pages/DrivePage';
 import { HistoryPage } from './pages/HistoryPage';
 import { LoginPage } from './pages/LoginPage';
+import { Notice, Spinner } from './components/ui';
 
 function initials(name?: string) {
   if (!name) return 'PL';
@@ -14,10 +15,21 @@ function initials(name?: string) {
 }
 
 export default function App() {
-  const { data, auth, refresh } = useAppState();
+  const { data, auth, error, refresh } = useAppState();
   const account = data?.onedrive.account;
 
-  if (auth?.required && !auth.authenticated) return <LoginPage />;
+  // Fail closed: show nothing of the app until the server has confirmed the login state.
+  if (!auth) {
+    return (
+      <main className="page" style={{ maxWidth: 520, paddingTop: 64 }}>
+        <img src="/prelisto-logo.png" alt="PreListo" style={{ height: 36, display: 'block', marginBottom: 18 }} />
+        {error
+          ? <Notice tone="err" title="The server is not reachable">{error} If this is the hosted app, check the Vercel deployment logs. <button type="button" className="link-action" onClick={() => void refresh()}>Retry</button></Notice>
+          : <div className="muted"><Spinner /> Loading…</div>}
+      </main>
+    );
+  }
+  if (auth.required && !auth.authenticated) return <LoginPage />;
 
   const signOut = async () => { await api.postJson('/api/auth/logout', {}); await refresh(); };
   return (

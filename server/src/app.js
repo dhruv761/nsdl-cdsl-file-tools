@@ -6,7 +6,8 @@ import multer from 'multer';
 import { config, TEMPLATES_DIR, SERVER_ROOT } from './config.js';
 import { publicCatalog, findCategory, CATALOG } from './catalog.js';
 import { AppError, asyncRoute, badRequest, errorHandler } from './lib/errors.js';
-import { validateWorkbook, describeWorkbook, requireSheet, locateError, fieldLabels } from './lib/workbook.js';
+import { validateWorkbook, describeWorkbook, requireSheet, locateError, fieldLabels, labelForKeyInMessage } from './lib/workbook.js';
+import { describeBatch, buildResponseWorkbook } from './responses/fromBatch.js';
 import { safeFileName } from './lib/sanitize.js';
 import * as history from './lib/history.js';
 import { generate, previewResponse } from './generators/index.js';
@@ -147,6 +148,42 @@ export function createApp() {
     const result = await generate({ ...req.body, workbookBuffer: buffer });
     const errors = result.errors.map((e) => ({ ...e, location: locateError(e.message, wb, e.sheet || category.sheet) }));
     const warnings = result.logs.filter((l) => l.level === 'warning').map((l) => ({ message: l.text, location: locateError(l.text, wb, category.sheet) }));
+    await sendResult(res, { body: req.body, dep, op, category, source, result, errors, warnings });
+  }));
+
+  // ---- Response file built from a batch file (no response workbook) -----------------
+  function readBatchUpload(req) {
+    const f = req.file;
+    if (!f) throw badRequest('Choose the batch file the response is for.');
+    const name = safeFileName(f.originalname, 'batch.txt');
+    validateTextFile(f.buffer, name, config.maxTextFileBytes);
+    return { buffer: f.buffer, name };
+  }
+
+  api.post('/response/inspect', textUpload.single('batch'), asyncRoute(async (req, res) => {
+    const { buffer } = readBatchUpload(req);
+    res.json(describeBatch({ depository: req.body.depository, category: req.body.category, buffer }));
+  }));
+
+  api.post('/response/generate', textUpload.single('batch'), asyncRoute(async (req, res) => {
+    const { dep, op, category } = readChoice({ ...req.body, operation: 'response' });
+    const { buffer, name } = readBatchUpload(req);
+    let decisions; let fileValues;
+    try { decisions = JSON.parse(req.body.decisions || '[]'); fileValues = JSON.parse(req.body.fileValues || '{}'); }
+    catch { throw badRequest('Invalid response choices.'); }
+    const { workbookBuffer } = buildResponseWorkbook({ depository: req.body.depository, category: category.id, buffer, decisions, fileValues });
+    const result = await generate({ depository: req.body.depository, operation: 'response', category: category.id, workbookBuffer });
+    // Generator messages say "trade N"; here that is transaction N of the batch file.
+    const errors = result.errors.map((e) => {
+      const m = /(?:trade|transaction) (\d+)/i.exec(e.message);
+      const label = labelForKeyInMessage(e.message);
+      return { message: e.message, location: null, transaction: m ? Number(m[1]) : null, field: label };
+    });
+    const source = { kind: 'batch-file', name, size: buffer.length };
+    await sendResult(res, { body: { ...req.body, operation: 'response' }, dep, op, category, source, result, errors, warnings: [] });
+  }));
+
+  async function sendResult(res, { body, dep, op, category, source, result, errors, warnings }) {
     // Two sheets can yield the SAME generator file name (e.g. CDSL BO-BO and IDT with the
     // same Business Date and running serial; the CLI only separates them by sub-folder).
     // Names are kept exactly as generated; flag the clash instead of renaming.
@@ -166,7 +203,7 @@ export function createApp() {
     const status = result.ok ? 'success' : result.partial ? 'partial' : 'failed';
     await history.addEntry({
       id, type: 'generate', status,
-      depository: req.body.depository, operation: req.body.operation, category: category.id,
+      depository: body.depository, operation: body.operation, category: category.id,
       title: `${dep.label} ${op.label} · ${category.label}`,
       source, files: stored, errorCount: errors.length,
     });
@@ -182,7 +219,7 @@ export function createApp() {
       })),
       logs: result.logs, errors, warnings,
     });
-  }));
+  }
 
   api.get('/runs/:id/files/:name', asyncRoute(async (req, res) => {
     const buf = await history.readRunFile(req.params.id, req.params.name);

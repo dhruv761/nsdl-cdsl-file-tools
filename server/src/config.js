@@ -14,7 +14,7 @@ const list = (v) => String(v ?? '').split(',').map((s) => s.trim()).filter(Boole
 
 // Running as a Vercel function (or another host): no persistent disk, a 4.5 MB request
 // body limit, many instances, and the app is reachable from the internet.
-const isHosted = Boolean(env.VERCEL || env.HOSTED === 'true');
+const isHosted = Boolean(env.VERCEL || env.VERCEL_ENV || env.VERCEL_URL || env.VERCEL_REGION || env.HOSTED === 'true');
 const vercelUrl = env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${env.VERCEL_PROJECT_PRODUCTION_URL}` : '';
 
 export const config = {

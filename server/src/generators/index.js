@@ -13,6 +13,7 @@ import { findCategory } from '../catalog.js';
 import { badRequest } from '../lib/errors.js';
 import { runNodeScript, withTempDir, listFilesRecursive } from '../lib/process.js';
 import { scrubPaths } from '../lib/sanitize.js';
+import { withSystemDates } from './systemDates.js';
 
 const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), 'sheet-filter-hook.cjs');
 
@@ -117,7 +118,8 @@ async function runResponse({ generator, category, workbookBuffer, errorIndex }) 
     await fs.writeFile(input, workbookBuffer);
     const logs = [];
     try {
-      const rows = readInputWorkbook(input, category.sheet);
+      const { value: rows, notes } = withSystemDates(generator, category.sheet, () => readInputWorkbook(input, category.sheet));
+      for (const text of notes) logs.push({ level: 'info', stream: 'app', text });
       if (generator === 'nsdl-response') {
         const typeName = rows[0].kind === 'pledge' ? 'Pledge response (908)' : `Share transfer response (${rows[0].type})`;
         logs.push({ level: 'info', stream: 'app', text: `Sheet: ${rows[0].sourceSheet}` });
@@ -160,7 +162,7 @@ export async function previewResponse({ depository, operation, category: categor
   return withTempDir(async (tmp) => {
     const input = path.join(tmp, 'input.xlsx');
     await fs.writeFile(input, workbookBuffer);
-    try { return { transactions: readInputWorkbook(input, found.category.sheet).length }; }
+    try { return { transactions: withSystemDates(found.op.generator, found.category.sheet, () => readInputWorkbook(input, found.category.sheet)).value.length }; }
     catch (err) { return { error: scrubPaths(err.message, [[tmp, '<work>']]) }; }
   });
 }

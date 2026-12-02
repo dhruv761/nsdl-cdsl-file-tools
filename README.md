@@ -6,6 +6,8 @@ A local-first web app for PreListo operations to **generate**, **validate/compar
 - The file formats come only from the existing generator projects, which are copied **unmodified** into `server/vendor/`. The app does not reimplement any file-format logic. Tests check that its output is byte-identical to the original command-line tools.
 - Optional **Google** integration: read input from Google Sheets and upload results into your Drive folders with shareable links. **OneDrive** loading is also available. Both run only on the backend, and generation and comparison work without them.
 
+Response files are built from the **batch file** they answer: you only choose Success/Fail and error details per transaction (field mapping: [docs/RESPONSE_MAPPING.md](docs/RESPONSE_MAPPING.md)).
+
 See [docs/FINDINGS.md](docs/FINDINGS.md) for the inspection report: what each generator supports, and where the generators and specifications disagree.
 
 ---

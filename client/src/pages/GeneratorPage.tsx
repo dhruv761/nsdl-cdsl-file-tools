@@ -1,10 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { api, downloadBytes, fmtBytes, fmtDate, ApiError, type Depository, type GenerateResponse, type InspectResponse, type OperationId } from '../lib/api';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { api, bytesToFile, downloadBytes, fmtBytes, fmtDate, ApiError, type BatchInfo, type Decision, type Depository, type GenerateResponse, type InspectResponse, type OperationId } from '../lib/api';
 import { useAppState } from '../lib/appState';
 import { Banner, LocationText, LogView, Notice, Section, Spinner, StatusBadge, TextPreview } from '../components/ui';
 import { WorkbookSource, type WorkbookSelection } from '../components/WorkbookSource';
 import { WorkbookHelp } from '../components/WorkbookHelp';
+import { ResponseFromBatch } from '../components/ResponseFromBatch';
+
+// Batch output file → matching response category (for "Create response file").
+const NSDL_PREFIX: Record<string, string> = { 'bo-to-bo': 'bo-bo', idt: 'idt', 'pledge-invocation': 'pledge-invocation' };
+const CDSL_FOLDER: Record<string, string> = { bobo: 'bo-bo', idt: 'idt', confiscation: 'pledge-invocation', unpledge: 'pledge-release' };
 
 export function GeneratorPage({ depository }: { depository: Depository }) {
   const { data, error: appError, refresh } = useAppState();
@@ -28,6 +33,37 @@ export function GeneratorPage({ depository }: { depository: Depository }) {
   const [previewFile, setPreviewFile] = useState<string | null>(null);
   const [autoDownload, setAutoDownload] = useState(true);
   const resultRef = useRef<HTMLDivElement>(null);
+
+  // Response built from a batch file (default for responses) or from a response workbook.
+  const location = useLocation();
+  const [respSource, setRespSource] = useState<'batch' | 'workbook'>('batch');
+  const [batchFile, setBatchFile] = useState<File | null>(null);
+  const [batchInfo, setBatchInfo] = useState<BatchInfo | null>(null);
+  const [batchErr, setBatchErr] = useState<string | null>(null);
+  const [batchLoading, setBatchLoading] = useState(false);
+  const [decisions, setDecisions] = useState<Decision[]>([]);
+  const [fileValues, setFileValues] = useState<Record<string, string>>({});
+  const fromBatch = operation === 'response' && respSource === 'batch';
+
+  // Arriving from a batch result's "Create response file" button.
+  const handoff = (location.state as { batchFile?: { name: string; contentBase64: string } } | null)?.batchFile;
+  useEffect(() => { if (handoff) { setRespSource('batch'); setBatchFile(bytesToFile(handoff.contentBase64, handoff.name)); } }, [handoff]);
+
+  useEffect(() => {
+    setBatchInfo(null); setBatchErr(null);
+    if (!fromBatch || !batchFile || !categoryId) return;
+    let cancelled = false;
+    const fd = new FormData();
+    fd.append('depository', depository); fd.append('category', categoryId); fd.append('batch', batchFile, batchFile.name);
+    setBatchLoading(true);
+    api.postForm<BatchInfo>('/api/response/inspect', fd).then((info) => {
+      if (cancelled) return;
+      setBatchInfo(info);
+      setDecisions(info.transactions.map((t) => ({ outcome: 'S', errorMessage: '', errorCode: '', values: { ...t.defaults } })));
+      setFileValues(Object.fromEntries(info.format.fileFields.map((f) => [f.key, f.value ?? ''])));
+    }).catch((e) => { if (!cancelled) setBatchErr(e.message); }).finally(() => { if (!cancelled) setBatchLoading(false); });
+    return () => { cancelled = true; };
+  }, [fromBatch, batchFile, categoryId, depository]);
 
   // Show the outcome of a Microsoft sign-in redirect.
   const odError = params.get('onedrive_error') || params.get('gdrive_error');
@@ -79,15 +115,25 @@ export function GeneratorPage({ depository }: { depository: Depository }) {
   const transactions = inspect?.response?.transactions ?? 0;
   useEffect(() => { if (rejectIndex > Math.max(transactions, 1)) setRejectIndex(1); }, [transactions, rejectIndex]);
 
-  const canRun = Boolean(workbook && category && !category.unavailable && !running);
+  const batchReady = Boolean(batchInfo?.matchesCategory && decisions.length === batchInfo.transactions.length);
+  const canRun = Boolean(category && !category.unavailable && !running && (fromBatch ? batchReady : workbook));
 
   const run = async () => {
-    if (!workbook || !category) return;
+    if (!category || (!fromBatch && !workbook) || (fromBatch && !batchFile)) return;
     setRunning(true); setRunErr(null); setResult(null); setPreviewFile(null);
-    const fd = formFor(workbook);
-    if (op?.supportsTestRejection && testReject) fd.append('errorIndex', String(rejectIndex));
+    let fd: FormData;
+    if (fromBatch) {
+      fd = new FormData();
+      fd.append('depository', depository); fd.append('category', categoryId);
+      fd.append('batch', batchFile!, batchFile!.name);
+      fd.append('decisions', JSON.stringify(decisions));
+      fd.append('fileValues', JSON.stringify(fileValues));
+    } else {
+      fd = formFor(workbook!);
+      if (op?.supportsTestRejection && testReject) fd.append('errorIndex', String(rejectIndex));
+    }
     try {
-      const r = await api.postForm<GenerateResponse>('/api/generate', fd);
+      const r = await api.postForm<GenerateResponse>(fromBatch ? '/api/response/generate' : '/api/generate', fd);
       setResult(r);
       if (r.files.length) setPreviewFile(r.files[0].name);
       if (autoDownload && r.status === 'success') r.files.forEach((f, i) => setTimeout(() => downloadBytes(f.contentBase64, f.originalName), i * 400));
@@ -100,7 +146,14 @@ export function GeneratorPage({ depository }: { depository: Depository }) {
     }
   };
 
-  const reset = () => { setWorkbook(null); setResult(null); setRunErr(null); setTestReject(false); };
+  const reset = () => { setWorkbook(null); setResult(null); setRunErr(null); setTestReject(false); setBatchFile(null); setBatchInfo(null); setDecisions([]); };
+
+  const createResponse = (f: GenerateResponse['files'][number]) => {
+    const cat = categoryId !== 'all' ? categoryId
+      : depository === 'CDSL' ? CDSL_FOLDER[f.folder] ?? ''
+        : NSDL_PREFIX[f.originalName.replace(/-[^-]*\.txt$/, '')] ?? '';
+    navigate(`/${depository.toLowerCase()}?op=response&cat=${cat}`, { state: { batchFile: { name: f.originalName, contentBase64: f.contentBase64 } } });
+  };
 
   const sheetInfo = useMemo(() => inspect?.sheets ?? [], [inspect]);
   const preview = result?.files.find((f) => f.name === previewFile);
@@ -110,7 +163,7 @@ export function GeneratorPage({ depository }: { depository: Depository }) {
 
   return (
     <>
-      <Banner crumb={`${depository} · Generate files`} title={`${depository} · ${op.label}`} aside="Excel → file, using the existing generator" />
+      <Banner crumb={`${depository} · Generate files`} title={`${depository} · ${op.label}`} aside={operation === 'response' ? 'Batch file → response file, using the existing generator' : 'Excel → file, using the existing generator'} />
       <main className="page">
         {odError && <div style={{ marginBottom: 16 }}><Notice tone="err" title="Sign-in failed">{odError}</Notice></div>}
 
@@ -142,7 +195,26 @@ export function GeneratorPage({ depository }: { depository: Depository }) {
           </div>
         </Section>
 
-        <Section
+        {operation === 'response' && (
+          <Section title="Build the response from">
+            <div className="segmented" role="group" aria-label="Response source">
+              <button type="button" aria-pressed={respSource === 'batch'} onClick={() => { setRespSource('batch'); setResult(null); }}>Batch file (recommended)</button>
+              <button type="button" aria-pressed={respSource === 'workbook'} onClick={() => { setRespSource('workbook'); setResult(null); }}>Response workbook (old way)</button>
+            </div>
+          </Section>
+        )}
+
+        {fromBatch && (
+          <Section title="Batch file and outcomes">
+            {!categoryId && <div style={{ marginBottom: 10 }}><Notice tone="info" title="Choose the transaction category above first" /></div>}
+            <ResponseFromBatch file={batchFile} onFile={(f) => { setBatchFile(f); setResult(null); }} info={batchInfo} loading={batchLoading} error={batchErr}
+              decisions={decisions} setDecisions={setDecisions} fileValues={fileValues} setFileValues={setFileValues}
+              onSwitchCategory={(c) => setChoice({ cat: c })}
+              detectedAvailable={Boolean(batchInfo && op.categories.find((c) => c.id === batchInfo.detected.category && !c.unavailable))} />
+          </Section>
+        )}
+
+        {!fromBatch && <Section
           title="Input workbook"
           action={<a className="link-action" href={`/api/templates/${op.template}`}>Download blank template</a>}
         >
@@ -150,9 +222,9 @@ export function GeneratorPage({ depository }: { depository: Depository }) {
           <div style={{ marginTop: 10 }}>
             <WorkbookHelp depository={depository} operation={operation} categoryId={category?.sheet ? category.id : undefined} />
           </div>
-        </Section>
+        </Section>}
 
-        {workbook && category && !category.unavailable && (
+        {!fromBatch && workbook && category && !category.unavailable && (
           <Section title="Review before generating">
             <div className="card">
               <div className="kv">
@@ -216,7 +288,7 @@ export function GeneratorPage({ depository }: { depository: Depository }) {
                 <StatusBadge status={result.status} />
                 <h3>{result.status === 'success' ? `${result.files.length} file(s) generated` : result.status === 'partial' ? 'Some files were generated, with errors' : 'No file was generated'}</h3>
                 <span className="small muted" style={{ marginLeft: 'auto' }}>
-                  {result.source.kind === 'gsheets' ? 'Google Sheet' : result.source.kind === 'onedrive' ? 'OneDrive' : 'Uploaded'}: {result.source.name}{result.source.lastModified ? ` · modified ${fmtDate(result.source.lastModified)}` : ''}
+                  {result.source.kind === 'gsheets' ? 'Google Sheet' : result.source.kind === 'onedrive' ? 'OneDrive' : result.source.kind === 'batch-file' ? 'From batch file' : 'Uploaded'}: {result.source.name}{result.source.lastModified ? ` · modified ${fmtDate(result.source.lastModified)}` : ''}
                 </span>
               </div>
 
@@ -228,10 +300,11 @@ export function GeneratorPage({ depository }: { depository: Depository }) {
                       <li key={i}>
                         <strong>{e.message}</strong>
                         <LocationText loc={e.location} />
+                        {e.transaction != null && <div className="where">Transaction {e.transaction}{e.field ? ` · field “${e.field}”` : ''} — {fromBatch ? 'edit it in the table above, or fix the batch file' : 'check that trade column'}</div>}
                       </li>
                     ))}
                   </ul>
-                  <p className="small muted" style={{ marginBottom: 0 }}>Correct the workbook in Excel, save it, then {workbook && workbook.kind !== 'upload' ? 'press Run again — the latest version is fetched automatically.' : 'choose it again (Replace) and press Run again.'}</p>
+                  {!fromBatch && <p className="small muted" style={{ marginBottom: 0 }}>Correct the workbook in Excel, save it, then {workbook && workbook.kind !== 'upload' ? 'press Run again — the latest version is fetched automatically.' : 'choose it again (Replace) and press Run again.'}</p>}
                 </>
               )}
               {result.warnings.length > 0 && (
@@ -255,6 +328,7 @@ export function GeneratorPage({ depository }: { depository: Depository }) {
                               <div className="row" style={{ justifyContent: 'flex-end' }}>
                                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPreviewFile(f.name)}>Preview</button>
                                 <button type="button" className="btn btn-outline btn-sm" onClick={() => downloadBytes(f.contentBase64, f.originalName)}>Download</button>
+                                {operation === 'batch' && <button type="button" className="btn btn-ghost btn-sm" onClick={() => createResponse(f)}>Create response</button>}
                                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate('/drive', { state: { files: [{ name: f.originalName, contentBase64: f.contentBase64 }], depository, category: categoryId === 'all' ? '' : categoryId, group: operation === 'response' ? 'manual-response' : 'manual-generated' } })}>Send to Drive</button>
                               </div>
                             </td>

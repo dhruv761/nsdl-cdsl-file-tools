@@ -22,9 +22,9 @@ export interface DriveItem { id: string; driveId: string; name: string; isFolder
 
 export interface LogLine { level: 'info' | 'success' | 'skip' | 'warning' | 'error'; stream: string; text: string }
 export interface ErrorLocation { sheet: string; field: string | null; row: number | null; column: string | null; cell: string | null; columnCertain: boolean }
-export interface GenError { message: string; sheet?: string; location: ErrorLocation | null }
+export interface GenError { message: string; sheet?: string; location: ErrorLocation | null; transaction?: number | null; field?: string | null }
 export interface GeneratedFile { name: string; originalName: string; folder: string; size: number; url: string; preview: string; contentBase64: string }
-export interface SourceInfo { kind: 'upload' | 'onedrive' | 'gsheets'; name: string; size?: number; lastModified?: string | null }
+export interface SourceInfo { kind: 'upload' | 'onedrive' | 'gsheets' | 'batch-file'; name: string; size?: number; lastModified?: string | null }
 export interface GenerateResponse { id: string; status: 'success' | 'partial' | 'failed'; source: SourceInfo; files: GeneratedFile[]; logs: LogLine[]; errors: GenError[]; warnings: { message: string; location: ErrorLocation | null }[] }
 export interface InspectResponse { source: SourceInfo; sheetNames: string[]; sheets: { name: string; present: boolean; populatedColumns: string[] }[]; response: { transactions?: number; error?: string } | null }
 
@@ -99,3 +99,20 @@ export function bytesToFile(base64: string, name: string) {
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return new File([bytes], name, { type: 'text/plain' });
 }
+
+// ---- Response from a batch file --------------------------------------------------------
+export interface FieldSpec { key: string; label: string; help: string; value?: string; pattern?: string; max?: number }
+export interface BatchInfo {
+  depository: Depository;
+  detected: { category: string; label: string };
+  matchesCategory: boolean;
+  header: Record<string, string | number>;
+  format: {
+    kind: 'nsdl-instruction' | 'nsdl-pledge' | 'cdsl';
+    error: { message: { label: string; help: string; max: number } | null; code: { label: string; help: string; max: number } | null };
+    fileFields: FieldSpec[];
+    rowFields: FieldSpec[];
+  };
+  transactions: { n: number; summary: Record<string, string>; defaults: Record<string, string> }[];
+}
+export interface Decision { outcome: 'S' | 'F'; errorMessage: string; errorCode: string; values: Record<string, string> }

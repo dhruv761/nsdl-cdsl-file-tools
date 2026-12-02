@@ -161,3 +161,30 @@ test('response errors identify the trade column and field', async () => {
   assert.equal(loc.column, 'E');
   assert.equal(loc.field, 'Unique Serial NO (USN)');
 });
+
+test('response workbooks: blank system dates are filled with the generation date/time', async () => {
+  const { VALUES } = await import('./fixtures.js');
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  const ymd = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}`;
+  const dmy = `${p(d.getDate())}${p(d.getMonth() + 1)}${d.getFullYear()}`;
+
+  // NSDL: no Response Creation Date / Time / Acceptance date-time at all.
+  const { 'Response Creation Date': _a, 'Response Creation Time': _b, 'Instruction Acceptance/Rejection Date Time': _c, ...nsdlTrade } = VALUES.NSDL_RESPONSE['IDT (NSDL to CDSL)'][0];
+  const nsdl = await generate({ depository: 'NSDL', operation: 'response', category: 'idt', workbookBuffer: buildWorkbook('NSDL_RESPONSE', { 'IDT (NSDL to CDSL)': [nsdlTrade] }) });
+  assert.equal(nsdl.ok, true, JSON.stringify(nsdl.errors));
+  const [header, detail] = nsdl.files[0].content.toString().split('\r\n');
+  assert.equal(header.slice(36, 44), ymd);
+  assert.equal(detail.slice(70, 78), ymd);
+  assert.match(nsdl.logs.map((l) => l.text).join('\n'), /Response Creation Date was blank for trade 1 — used the system value/);
+
+  // CDSL: blank business date → today (DDMMYYYY).
+  const { 'Business date/ Off-Market Transaction Date': _d, ...cdslTrade } = VALUES.CDSL_RESPONSE['IDT (04)'][0];
+  const cdsl = await generate({ depository: 'CDSL', operation: 'response', category: 'idt', workbookBuffer: buildWorkbook('CDSL_RESPONSE', { 'IDT (04)': [cdslTrade] }) });
+  assert.equal(cdsl.ok, true, JSON.stringify(cdsl.errors));
+  assert.match(cdsl.files[0].content.toString(), new RegExp(`<BizDt>${dmy}</BizDt>`));
+
+  // A date the user entered is kept as-is.
+  const kept = await generate({ depository: 'NSDL', operation: 'response', category: 'idt', workbookBuffer: buildWorkbook('NSDL_RESPONSE') });
+  assert.equal(kept.files[0].content.toString().slice(36, 44), '20261127');
+});

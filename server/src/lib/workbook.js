@@ -96,6 +96,13 @@ function keyLabelMap() {
 
 const norm = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
+/** Workbook labels for the record keys a response-generator message mentions (e.g. "reference"). */
+export function labelForKeyInMessage(message) {
+  const keys = keyLabelMap();
+  const labels = [...String(message).matchAll(/[a-z][a-zA-Z0-9]+/g)].map((m) => keys.get(m[0])).filter(Boolean);
+  return labels.length ? [...new Set(labels)].join(', ') : null;
+}
+
 /**
  * Best-effort mapping of a generator error message to a sheet/row/column.
  * Returns null when the message does not identify a field.
