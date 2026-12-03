@@ -147,3 +147,45 @@ export function compareIgnoringOrder(systemText, manualText, depository) {
     alignedManualText: aligned.join(eol) + (/\r?\n$/.test(manualText) ? eol : ''),
   };
 }
+
+/** Plain-text report in the same style as compare.js, for the order-ignored result. */
+export function orderFreeReport(r, systemName, manualName) {
+  const v = (s) => JSON.stringify(s === ' ' ? '<SPACE>' : s);
+  const lines = [
+    'FIXED-WIDTH FILE COMPARISON REPORT — DETAIL ORDER IGNORED',
+    '=========================================================',
+    `Expected file: ${systemName}`,
+    `Actual file:   ${manualName}`,
+    `Layout: ${r.kind}`,
+    `Matching: detail records are matched by content wherever they are in the file${r.masked ? `, ignoring the ${r.masked}` : ''}.`,
+    'Structural records (markers, header, trailer, summary) are compared by position.',
+    '',
+    `Detail records — system: ${r.pairs.length + r.unmatchedSystem.length}, manual: ${r.pairs.length + r.unmatchedManual.length}`,
+    `Same trade, same position: ${r.pairs.filter((p) => p.identical && !p.moved).length}`,
+    `Same trade, different position: ${r.pairs.filter((p) => p.identical && p.moved).length}`,
+    `Trades with differences: ${r.pairs.filter((p) => !p.identical).length}`,
+    `Missing from manual file: ${r.unmatchedSystem.length}`,
+    `Extra in manual file: ${r.unmatchedManual.length}`,
+    `Structural records with differences: ${r.fixed.filter((f) => !f.equal).length}`,
+    `Overall result: ${r.status === 'pass' ? 'PASS — all trades match (order ignored)' : 'FAIL — discrepancies found'}`,
+    '',
+    'Details (line numbers are 1-based lines in each file; positions are 1-based characters):',
+  ];
+  for (const f of r.fixed) {
+    if (f.equal) lines.push(`${f.label} | system line ${f.systemLine ?? '-'} | manual line ${f.manualLine ?? '-'} | Same`);
+    else {
+      lines.push(`${f.label} | system line ${f.systemLine ?? '-'} | manual line ${f.manualLine ?? '-'} | DIFFERENT`);
+      for (const d of f.diffs) lines.push(`    Position: ${d.position} | Expected: ${v(d.expected)} | Actual: ${v(d.actual)}`);
+    }
+  }
+  for (const p of r.pairs) {
+    if (p.identical) lines.push(`Detail | system line ${p.system} | manual line ${p.manual} | ${p.moved ? 'Same trade, different position' : 'Same'}`);
+    else {
+      lines.push(`Detail | system line ${p.system} | manual line ${p.manual} (closest match) | DIFFERENT`);
+      for (const d of p.diffs) lines.push(`    Position: ${d.position} | Expected: ${v(d.expected)} | Actual: ${v(d.actual)}`);
+    }
+  }
+  for (const n of r.unmatchedSystem) lines.push(`Detail | system line ${n} | MISSING from manual file`);
+  for (const n of r.unmatchedManual) lines.push(`Detail | manual line ${n} | EXTRA in manual file`);
+  return `${lines.join('\n')}\n`;
+}

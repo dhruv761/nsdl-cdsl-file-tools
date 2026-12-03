@@ -6,7 +6,7 @@ import { VENDOR_DIR } from '../config.js';
 import { badRequest } from '../lib/errors.js';
 import { runNodeScript, withTempDir, listFilesRecursive } from '../lib/process.js';
 import { scrubPaths } from '../lib/sanitize.js';
-import { compareIgnoringOrder } from './orderFree.js';
+import { compareIgnoringOrder, orderFreeReport } from './orderFree.js';
 
 export const COMPARATORS = {
   'nsdl': {
@@ -142,11 +142,15 @@ export async function compareFiles({ system, manual, depository, fileKind, ignor
         manual: manFacts,
       },
       // Optional: detail records matched by content regardless of their order.
-      orderFree: ignoreOrder ? (compareIgnoringOrder(system.content.toString('utf8'), manual.content.toString('utf8'), depository) ?? { unsupported: true }) : null,
+      orderFree: ignoreOrder ? withReport(compareIgnoringOrder(system.content.toString('utf8'), manual.content.toString('utf8'), depository), system.name, manual.name) : null,
       files: {
         system: { name: system.name, text: system.content.toString('utf8') },
         manual: { name: manual.name, text: manual.content.toString('utf8') },
       },
     };
   });
+}
+
+function withReport(r, systemName, manualName) {
+  return r ? { ...r, reportText: orderFreeReport(r, systemName, manualName) } : { unsupported: true };
 }

@@ -48,6 +48,8 @@ test('NSDL batch: the same two trades in swapped order pass (line numbers renumb
   assert.equal(r.orderFree.kind, 'NSDL batch');
   assert.equal(r.orderFree.moved, 2);
   assert.deepEqual(r.orderFree.pairs.map((p) => [p.system, p.manual, p.identical]), [[3, 4, true], [4, 3, true]]);
+  assert.match(r.orderFree.reportText, /DETAIL ORDER IGNORED[\s\S]*Same trade, different position: 2[\s\S]*Overall result: PASS/);
+  assert.match(r.orderFree.reportText, /Expected file: system\.txt/);
   // Aligned to the system order, the manual file differs only in the (ignored) line numbers.
   const maskLine = (t) => t.split('\r\n').map((l) => (l.length === 600 ? `${l.slice(0, 9)}#####${l.slice(14)}` : l)).join('\r\n');
   assert.equal(maskLine(r.orderFree.alignedManualText), maskLine(system.toString()));

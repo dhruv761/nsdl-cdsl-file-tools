@@ -216,6 +216,9 @@ export function ComparePage() {
 
             {result.rows.length > 0 && (
               <Section title={`Discrepancies reported by the existing comparator — record order matters (${result.rows.length})`}>
+                {of && <p className="small muted" style={{ marginTop: 0 }}>compare.js always compares record N with record N, so moved trades appear here too. The trade-matching table above is the order-ignored result.</p>}
+                <details className="help" open={!of}>
+                <summary>{of ? 'Show positional discrepancies' : 'Discrepancies'}</summary>
                 <div className="card flush tbl-wrap">
                   <table className="tbl">
                     <thead><tr><th>Record</th><th>Position</th><th>Field</th><th>System (expected)</th><th>Manual (actual)</th><th>Issue</th></tr></thead>
@@ -234,6 +237,7 @@ export function ComparePage() {
                   </table>
                 </div>
                 {result.rows.length > rowLimit && <button type="button" className="link-action" style={{ marginTop: 8 }} onClick={() => setRowLimit(result.rows.length)}>Show all {result.rows.length} rows</button>}
+                </details>
               </Section>
             )}
 
@@ -256,7 +260,16 @@ export function ComparePage() {
             </Section>
 
             <Section title="Comparator report">
-              <details className="help"><summary>Show the text report produced by compare.js</summary><pre className="preview" style={{ maxHeight: 400 }}>{result.reportText}</pre></details>
+              {of && (
+                <details className="help" open>
+                  <summary>Report — detail order ignored</summary>
+                  <pre className="preview" style={{ maxHeight: 400 }}>{of.reportText}</pre>
+                </details>
+              )}
+              <details className="help" style={{ marginTop: of ? 12 : 0 }}>
+                <summary>{of ? 'Show the original compare.js report (record order matters)' : 'Show the text report produced by compare.js'}</summary>
+                <pre className="preview" style={{ maxHeight: 400 }}>{result.reportText}</pre>
+              </details>
             </Section>
           </>
         )}

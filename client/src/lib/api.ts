@@ -45,7 +45,7 @@ export interface OrderFreeResult {
   status: 'pass' | 'fail'; kind: string; masked: string | null; moved: number;
   fixed: { label: string; systemLine?: number; manualLine?: number | null; system: string; manual?: string; equal: boolean; diffs: { position: number; expected: string; actual: string }[] }[];
   pairs: { system: number; manual: number; identical: boolean; moved: boolean; diffs: { position: number; expected: string; actual: string }[] }[];
-  unmatchedSystem: number[]; unmatchedManual: number[]; alignedManualText: string;
+  unmatchedSystem: number[]; unmatchedManual: number[]; alignedManualText: string; reportText: string;
 }
 export interface HistoryItem {
   id: string; at: string; type: 'generate' | 'compare' | 'drive-upload'; status: string; title: string;
