@@ -39,6 +39,13 @@ export interface CompareResponse {
   reportText: string;
   exact: { identical: boolean; system: ByteFacts; manual: ByteFacts };
   files: { system: { name: string; text: string }; manual: { name: string; text: string } };
+  orderFree: OrderFreeResult | { unsupported: true } | null;
+}
+export interface OrderFreeResult {
+  status: 'pass' | 'fail'; kind: string; masked: string | null; moved: number;
+  fixed: { label: string; systemLine?: number; manualLine?: number | null; system: string; manual?: string; equal: boolean; diffs: { position: number; expected: string; actual: string }[] }[];
+  pairs: { system: number; manual: number; identical: boolean; moved: boolean; diffs: { position: number; expected: string; actual: string }[] }[];
+  unmatchedSystem: number[]; unmatchedManual: number[]; alignedManualText: string;
 }
 export interface HistoryItem {
   id: string; at: string; type: 'generate' | 'compare' | 'drive-upload'; status: string; title: string;

@@ -244,9 +244,9 @@ export function createApp() {
     const manual = { name: safeFileName(man.originalname, 'manual.txt'), content: man.buffer };
     validateTextFile(system.content, system.name, config.maxTextFileBytes);
     validateTextFile(manual.content, manual.name, config.maxTextFileBytes);
-    const result = await compareFiles({ system, manual, depository: req.body.depository, fileKind: req.body.fileKind });
+    const result = await compareFiles({ system, manual, depository: req.body.depository, fileKind: req.body.fileKind, ignoreOrder: req.body.ignoreOrder === 'true' });
     await history.addEntry({
-      id: history.newId(), type: 'compare', status: result.status,
+      id: history.newId(), type: 'compare', status: result.orderFree?.status || result.status,
       depository: req.body.depository, operation: req.body.fileKind,
       title: `Compare ${system.name} ↔ ${manual.name}`,
       summary: result.counts,

@@ -6,6 +6,7 @@ import { VENDOR_DIR } from '../config.js';
 import { badRequest } from '../lib/errors.js';
 import { runNodeScript, withTempDir, listFilesRecursive } from '../lib/process.js';
 import { scrubPaths } from '../lib/sanitize.js';
+import { compareIgnoringOrder } from './orderFree.js';
 
 export const COMPARATORS = {
   'nsdl': {
@@ -99,7 +100,7 @@ export function validateTextFile(buf, name, maxBytes) {
  * system = "expected" (reference, system generated), manual = "actual" (manually generated),
  * matching how the original projects were used: --expected sysGen\… --actual output\….
  */
-export async function compareFiles({ system, manual, depository, fileKind }) {
+export async function compareFiles({ system, manual, depository, fileKind, ignoreOrder = false }) {
   const comparatorId = pickComparator(depository, fileKind);
   const comparator = COMPARATORS[comparatorId];
   const script = path.join(VENDOR_DIR, comparator.script);
@@ -140,6 +141,8 @@ export async function compareFiles({ system, manual, depository, fileKind }) {
         system: sysFacts,
         manual: manFacts,
       },
+      // Optional: detail records matched by content regardless of their order.
+      orderFree: ignoreOrder ? (compareIgnoringOrder(system.content.toString('utf8'), manual.content.toString('utf8'), depository) ?? { unsupported: true }) : null,
       files: {
         system: { name: system.name, text: system.content.toString('utf8') },
         manual: { name: manual.name, text: manual.content.toString('utf8') },
