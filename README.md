@@ -211,7 +211,7 @@ The repository is Vercel-ready:
 
    `APP_BASE_URL` is optional: it defaults to the production `*.vercel.app` URL, or set your custom domain.
 5. **Deploy.** Then open the URL, check that `/api/health` returns `{"ok":true}`, and sign in.
-6. **Optional:** to use **Connect Google** on the hosted app, add `https://<your-domain>/api/gdrive/oauth/callback` to the Google OAuth client's redirect URIs. Not needed when the refresh token is set.
+6. **Google on the hosted app:** there is no **Connect Google** button there; the connection comes only from `GOOGLE_OAUTH_REFRESH_TOKEN`. When it expires, click **Reconnect Google** on your local app, copy the new `refresh_token` from `server/.data/google-token.json` into the Vercel variable, and redeploy. Do not set `GOOGLE_OAUTH_REDIRECT_URI` or `APP_BASE_URL` on Vercel to a localhost address.
 
 **Changing settings later:** after changing environment variables, redeploy (Deployments → ⋯ → Redeploy) for them to take effect.
 

@@ -58,8 +58,18 @@ function authProblems() {
 
 export function status() {
   const problems = authProblems();
-  const canConnect = g.authMode === 'oauth' && Boolean(g.oauthClientId && g.oauthClientSecret);
+  const clientReady = g.authMode === 'oauth' && Boolean(g.oauthClientId && g.oauthClientSecret);
+  // Hosted (Vercel): the sign-in round trip can hit different instances and there is no
+  // persistent disk for the token, so "Connect Google" is not offered there. The token must
+  // come from GOOGLE_OAUTH_REFRESH_TOKEN, obtained by connecting on the local app.
+  const canConnect = clientReady && !config.isHosted;
   const needsConnect = canConnect && !storedRefreshToken();
+  if (clientReady && config.isHosted && !storedRefreshToken()) {
+    problems.push(tokenRejected
+      ? 'Google rejected the saved connection (GOOGLE_OAUTH_REFRESH_TOKEN has expired or was revoked).'
+      : 'GOOGLE_OAUTH_REFRESH_TOKEN is not set.');
+    problems.push('On the hosted app: click "Reconnect Google" on your local app, copy refresh_token from server/.data/google-token.json into the Vercel environment variable GOOGLE_OAUTH_REFRESH_TOKEN, then redeploy.');
+  }
   const connected = problems.length === 0 && !needsConnect;
   if (!g.rootFolderId) problems.push('GOOGLE_DRIVE_ROOT_FOLDER_ID is not set.');
   return {
@@ -137,6 +147,7 @@ async function googleError(err, what) {
 
 // ---- OAuth connect (oauth mode only) ----------------------------------------------
 export function connectUrl(session, returnTo = '/drive') {
+  if (config.isHosted) throw notConfigured('Connecting Google is done on the local app. On the hosted app, set GOOGLE_OAUTH_REFRESH_TOKEN in the project settings and redeploy.');
   if (!status().canConnect) throw notConfigured('Google OAuth is not configured (GOOGLE_AUTH_MODE=oauth with client ID and secret).');
   const state = crypto.randomBytes(16).toString('hex');
   session.googleState = state;

@@ -54,3 +54,15 @@ test('wrong password is refused; right password gives a working, tamper-proof co
   const out = await fetch(`${base}/auth/logout`, { method: 'POST', headers: H });
   assert.match(out.headers.get('set-cookie'), /ft_auth=; .*Max-Age=0/);
 });
+
+test('hosted Google: no in-app connect; missing token explains the env variable', async () => {
+  const gd = await import('../src/integrations/gdrive.js');
+  // Hosted: the in-app OAuth round trip is not offered (no shared session or disk).
+  const s = gd.status();
+  assert.equal(s.canConnect, false);
+  const ok = await login('correct horse battery');
+  const cookie = ok.headers.get('set-cookie').split(';')[0];
+  const res = await fetch(`${base}/gdrive/oauth/start?returnTo=%2Fdrive`, { headers: { cookie }, redirect: 'manual' });
+  assert.equal(res.status, 409);
+  assert.match((await res.json()).error, /local app.*GOOGLE_OAUTH_REFRESH_TOKEN/);
+});
