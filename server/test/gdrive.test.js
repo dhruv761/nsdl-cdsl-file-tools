@@ -113,5 +113,8 @@ test('an expired Google token asks the user to reconnect', async () => {
     assert.equal(res.status, 401);
     const body = await res.json();
     assert.equal(body.code, 'GOOGLE_RECONNECT');
+    // The page must stop claiming "Connected" and offer Reconnect, even for an env token.
+    const status = (await (await fetch(`${base}/catalog`)).json()).gdrive;
+    assert.deepEqual([status.connected, status.needsConnect, status.tokenExpired], [false, true, true]);
   } finally { drive.failWith = null; }
 });

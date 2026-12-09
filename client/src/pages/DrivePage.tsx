@@ -45,6 +45,7 @@ const loadFolders = (parentId: string) => {
 function FolderSelect({ label, parentId, value, hint, onChange }: { label: string; parentId: string; value: Folder | null; hint?: (n: string) => boolean; onChange: (f: Folder | null) => void }) {
   const [folders, setFolders] = useState<Folder[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const { refresh } = useAppState();
   useEffect(() => {
     let cancelled = false;
     setFolders(null); setErr(null);
@@ -55,7 +56,12 @@ function FolderSelect({ label, parentId, value, hint, onChange }: { label: strin
         const matches = r.folders.filter((f) => hint(norm(f.name)));
         if (matches.length === 1) onChange(matches[0]);
       }
-    }).catch((e) => { if (!cancelled) setErr(e.message); });
+    }).catch((e) => {
+      if (cancelled) return;
+      setErr(e.message);
+      // Expired Google sign-in: reload the status so the page shows "Reconnect Google".
+      if (e instanceof ApiError && e.code === 'GOOGLE_RECONNECT') { folderCache.clear(); void refresh(); }
+    });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [parentId]);
@@ -183,13 +189,23 @@ export function DrivePage() {
         {status && !status.configured && (
           <div style={{ marginBottom: 20 }}>
             {status.needsConnect || (status.canConnect && !status.connected)
-              ? <Notice tone="warn" title="Connect your Google account">The Google client is set up. Connect the account that owns the Drive folders and sheets (one time): <a href="/api/gdrive/oauth/start?returnTo=%2Fdrive" onClick={() => setParams({})}>Connect Google</a></Notice>
+              ? (
+                <Notice tone="warn" title={status.tokenExpired ? 'Your Google connection has expired' : 'Connect your Google account'}>
+                  {status.tokenExpired
+                    ? 'Google ended the saved sign-in (while the OAuth app is in "Testing", Google does this every 7 days). Sign in again with the account that owns the Drive folders and sheets.'
+                    : 'The Google client is set up. Connect the account that owns the Drive folders and sheets (one time).'}
+                  <div style={{ marginTop: 10 }}>
+                    <a className="btn btn-primary btn-sm" href="/api/gdrive/oauth/start?returnTo=%2Fdrive" onClick={() => setParams({})}>{status.tokenExpired ? 'Reconnect Google' : 'Connect Google'}</a>
+                  </div>
+                </Notice>
+              )
               : <Notice tone="warn" title="Google Drive uploads are not configured">{status.problems.join(' ')} See README → Google. Generation and comparison keep working; nothing is uploaded until this is set up.</Notice>}
           </div>
         )}
         {status?.configured && (
           <div className="row small muted" style={{ marginBottom: 12 }}>
             Connected with Google ({status.authMode === 'oauth' ? 'your account' : 'service account'}).
+            {status.canConnect && <a className="link-action" href="/api/gdrive/oauth/start?returnTo=%2Fdrive">Reconnect</a>}
             {status.canDisconnect && <button type="button" className="link-action" onClick={disconnect}>Disconnect</button>}
           </div>
         )}

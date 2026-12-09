@@ -15,7 +15,7 @@ export interface CatalogResponse {
   driveDateFormat: string;
 }
 export interface OneDriveStatus { configured: boolean; signedIn: boolean; account: { name: string; username: string } | null }
-export interface GDriveStatus { connected: boolean; configured: boolean; canDisconnect: boolean; authMode: string | null; needsConnect: boolean; canConnect: boolean; problems: string[]; sharing: string }
+export interface GDriveStatus { connected: boolean; configured: boolean; canDisconnect: boolean; tokenExpired?: boolean; authMode: string | null; needsConnect: boolean; canConnect: boolean; problems: string[]; sharing: string }
 export interface SheetItem { id: string; name: string; kind: 'google-sheet' | 'xlsx'; lastModified: string | null; size: number | null }
 export interface FolderList { parentId: string; isRoot: boolean; folders: { id: string; name: string }[] }
 export interface DriveItem { id: string; driveId: string; name: string; isFolder: boolean; isWorkbook: boolean; size: number | null; lastModified: string | null }

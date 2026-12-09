@@ -29,9 +29,18 @@ const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.s
 const ID_RE = /^[A-Za-z0-9_-]{10,200}$/;
 const tokenFile = () => path.join(config.dataDir, 'google-token.json');
 
-function storedRefreshToken() {
-  if (g.oauthRefreshToken) return g.oauthRefreshToken;
+// Set when Google rejects the token we hold, so the UI offers "Reconnect" instead of
+// claiming to be connected (an env token cannot be deleted, only replaced).
+let tokenRejected = false;
+
+function fileRefreshToken() {
   try { return JSON.parse(fs.readFileSync(tokenFile(), 'utf8')).refresh_token || ''; } catch { return ''; }
+}
+// A token saved by "Connect Google" wins over GOOGLE_OAUTH_REFRESH_TOKEN, so reconnecting
+// in the app fixes an expired env token without editing .env.
+function storedRefreshToken() {
+  if (tokenRejected) return '';
+  return fileRefreshToken() || g.oauthRefreshToken;
 }
 
 /** Problems that prevent talking to Google at all (independent of the upload folder). */
@@ -60,7 +69,8 @@ export function status() {
     needsConnect,
     canConnect,
     // A token from GOOGLE_OAUTH_REFRESH_TOKEN (e.g. on Vercel) cannot be disconnected from the UI.
-    canDisconnect: g.authMode === 'oauth' && !g.oauthRefreshToken && connected,
+    canDisconnect: g.authMode === 'oauth' && Boolean(fileRefreshToken()) && connected,
+    tokenExpired: tokenRejected,
     problems,
     sharing: describeSharing(),
   };
@@ -112,7 +122,10 @@ async function googleError(err, what) {
   const code = err?.code || err?.response?.status;
   const msg = String(err?.message || '');
   if (/invalid_grant|invalid_rapt|Token has been expired or revoked/i.test(msg) || code === 401) {
-    if (g.authMode === 'oauth' && !g.oauthRefreshToken) await fsp.rm(tokenFile(), { force: true }).catch(() => {});
+    if (g.authMode === 'oauth') {
+      await fsp.rm(tokenFile(), { force: true }).catch(() => {});
+      tokenRejected = true;
+    }
     cachedDrive = null;
     return new AppError(401, 'The Google connection has expired or was revoked. Click "Connect Google" on the Drive uploads page and sign in again.', { code: 'GOOGLE_RECONNECT' });
   }
@@ -142,12 +155,13 @@ export async function handleConnectCallback(session, query) {
   if (config.isHosted) console.warn('[gdrive] Connected on a hosted instance; set GOOGLE_OAUTH_REFRESH_TOKEN in the project settings so the connection persists.');
   await fsp.mkdir(config.dataDir, { recursive: true });
   await fsp.writeFile(tokenFile(), JSON.stringify({ refresh_token: tokens.refresh_token }), { mode: 0o600 });
+  tokenRejected = false;
   cachedDrive = null;
   folderParents.clear();
 }
 
 export async function disconnect() {
-  if (g.oauthRefreshToken) throw badRequest('This Google connection comes from GOOGLE_OAUTH_REFRESH_TOKEN. Remove it from the environment settings instead.');
+  if (!fileRefreshToken()) throw badRequest('This Google connection comes from GOOGLE_OAUTH_REFRESH_TOKEN. Remove it from the environment settings instead.');
   await fsp.rm(tokenFile(), { force: true });
   cachedDrive = null;
   folderParents.clear();
